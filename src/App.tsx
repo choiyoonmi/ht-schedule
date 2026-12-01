@@ -720,6 +720,15 @@ function App() {
 
   const addStudent = () => {
     if (!newStudentName.trim()) return;
+    // 같은 이름이 이미 있으면 묻는다 — 저장이 늦게 보여 한 번 더 추가하면 학생이 둘로 생겼다(12/01 김다현)
+    const same = students.find(s => s.name.trim() === newStudentName.trim());
+    if (same && !confirm(`'${same.name}' 학생(${same.division} ${same.grade}학년)이 이미 있습니다.` + String.fromCharCode(10) +
+        '[확인] 같은 이름으로 한 명 더 추가 (동명이인일 때만)' + String.fromCharCode(10) +
+        '[취소] 이미 있는 학생 시간표 열기')) {
+      setNewStudentName('');
+      setEditingStudent(same);
+      return;
+    }
     const src = copyFromId ? students.find(s => s.id === copyFromId) : null;
     const newStudent: Student = {
       id: `student_${Date.now()}`,
@@ -774,11 +783,23 @@ function App() {
     }
 
     const current = editingStudent.selectedTeachers[selectedSubject] || [];
-    const newSelections: TeacherSelection[] = configDays.map(day => ({
-      teacherId: configTeacherId,
-      day,
-      hour: configHour,
-    }));
+    // 똑같은 수업(같은 선생님·요일·시간)은 다시 넣지 않는다 — 두 번 누르면 칸이 이중으로 생겼다
+    const newSelections: TeacherSelection[] = configDays
+      .filter(day => !current.some(e => e.teacherId === configTeacherId && e.day === day && e.hour === configHour))
+      .map(day => ({ teacherId: configTeacherId, day, hour: configHour }));
+    if (newSelections.length === 0) {
+      alert('이미 들어가 있는 수업입니다.');
+      return;
+    }
+    // 그 시간에 다른 수업이 이미 있으면 알려 준다
+    const clash: string[] = [];
+    for (const subj in editingStudent.selectedTeachers) {
+      for (const e of editingStudent.selectedTeachers[subj]) {
+        if (newSelections.some(n => n.day === e.day && n.hour === e.hour)) clash.push(`${e.day} ${e.hour}시 ${subj}`);
+      }
+    }
+    if (clash.length && !confirm('이 시간에 이미 수업이 있습니다:' + String.fromCharCode(10) + clash.join(String.fromCharCode(10)) +
+        String.fromCharCode(10) + String.fromCharCode(10) + '그래도 같은 시간에 하나 더 넣을까요?')) return;
     const updated = [...current, ...newSelections];
 
     const updatedStudent = {
