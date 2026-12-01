@@ -858,8 +858,11 @@ function App() {
   // 늦게 등록한 학생(12/01 김다현)도 맨 끝이 아니라 자기 학년 줄로 들어간다.
   const groupPos = new Map<string, number>();
   students.forEach(st => { const k = st.division + st.grade; if (!groupPos.has(k)) groupPos.set(k, groupPos.size); });
-  const byClass = students.map((st, i) => ({ st, i }))
-    .sort((a, b) => (groupPos.get(a.st.division + a.st.grade)! - groupPos.get(b.st.division + b.st.grade)!) || a.i - b.i)
+  // 시간표가 빈 학생은 예전처럼 맨 뒤에 둔다(학년 줄로 끌어올리면 빈 카드가 위에 섞여 보였다)
+  const isEmpty = (st: Student) => !Object.values(st.selectedTeachers || {}).some(L => L && L.length);
+  const byClass = students.map((st, i) => ({ st, i, e: isEmpty(st) ? 1 : 0 }))
+    .sort((a, b) => (a.e - b.e) || (a.e ? a.i - b.i :
+      (groupPos.get(a.st.division + a.st.grade)! - groupPos.get(b.st.division + b.st.grade)!) || a.i - b.i))
     .map(x => x.st);
 
   // ===== 선생님별 시간표 =====
