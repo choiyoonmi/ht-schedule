@@ -854,6 +854,13 @@ function App() {
   };
 
   const scheduleWarnings = validateSchedule(students);
+  // 화면에 보일 순서: 같은 부·학년끼리 모은다. 학년 묶음은 처음 나온 자리에 두고,
+  // 늦게 등록한 학생(12/01 김다현)도 맨 끝이 아니라 자기 학년 줄로 들어간다.
+  const groupPos = new Map<string, number>();
+  students.forEach(st => { const k = st.division + st.grade; if (!groupPos.has(k)) groupPos.set(k, groupPos.size); });
+  const byClass = students.map((st, i) => ({ st, i }))
+    .sort((a, b) => (groupPos.get(a.st.division + a.st.grade)! - groupPos.get(b.st.division + b.st.grade)!) || a.i - b.i)
+    .map(x => x.st);
 
   // ===== 선생님별 시간표 =====
   if (currentView === 'teachers') {
@@ -1417,7 +1424,7 @@ function App() {
           })()}
           {students.length > 0 ? (
             <div data-student-grid style={styles.scheduleContainer}>
-              {students.filter(s => !scheduleSearch.trim() || s.name.includes(scheduleSearch.trim())).map(student => {
+              {byClass.filter(s => !scheduleSearch.trim() || s.name.includes(scheduleSearch.trim())).map(student => {
                 const studentSchedule = schedule.filter(e => e.studentName === student.name);
                 // 실제 수업 시간을 반드시 포함시킨다 — 부별 기본 시간대 밖의 수업(예: 중등생의 4시 국어)이
                 // 선생님별 표에는 보이는데 학생 카드에서만 빠지던 문제
@@ -1583,7 +1590,7 @@ function App() {
             />
             <select value={copyFromId} onChange={(e) => setCopyFromId(e.target.value)} style={{...styles.input, borderColor: copyFromId ? '#1976D2' : undefined}}>
               <option value="">📋 시간표 복사 안 함 (빈 시간표)</option>
-              {students.map(s => (
+              {byClass.map(s => (
                 <option key={s.id} value={s.id}>📋 {s.name} ({s.division} {s.grade}학년) 시간표 복사</option>
               ))}
             </select>
@@ -1612,7 +1619,7 @@ function App() {
               {students.length === 0 ? (
                 <p style={styles.emptyText}>등록된 학생이 없습니다</p>
               ) : (
-                students.map(s => (
+                byClass.map(s => (
                   <div key={s.id} style={styles.studentListItem}>
                     <div
                       onClick={() => { setEditingStudent(s); setGenMsg(''); }}
@@ -1782,7 +1789,7 @@ function App() {
           <h2 style={styles.panelTitle}>📊 시간표 미리보기</h2>
           {students.length > 0 ? (
             <div data-student-grid style={styles.scheduleContainer}>
-              {students.map(student => {
+              {byClass.map(student => {
                 const studentSchedule = schedule.filter(e => e.studentName === student.name);
                 // 실제 수업 시간을 반드시 포함시킨다 — 부별 기본 시간대 밖의 수업(예: 중등생의 4시 국어)이
                 // 선생님별 표에는 보이는데 학생 카드에서만 빠지던 문제
