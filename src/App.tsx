@@ -249,6 +249,7 @@ function App() {
   const [ttAdd, setTtAdd] = useState<{who: string; day: DayOfWeek; hour: number} | null>(null);
   const [ttSearch, setTtSearch] = useState('');
   const [stale, setStale] = useState(false);                               // 이 창이 예전 버전
+  const [genMsg, setGenMsg] = useState('');   // '전체 시간표 생성' 누른 결과
   const [lock, setLock] = useState<{ by: string; until: number } | null>(null);   // 지금 수정 중인 사람
 
   // 저장본이 없을 때(첫 방문)만 시드 버전을 찍는다.
@@ -480,7 +481,7 @@ function App() {
   };
 
   // 고친 학생만 보낸다 → 두 선생님이 서로 다른 학생을 고치면 부딪히지 않는다
-  const pushNow = async (whole = false) => {
+  const pushNow = async (whole = false): Promise<string> => {
     const list = studentsRef.current;
     // ★내가 이 창에서 직접 고친 학생만 보낸다.
     //   예전에는 '서버가 아는 내용과 다른 학생'을 전부 보내서, 오래된 창이
@@ -492,7 +493,7 @@ function App() {
     const sentSnap = new Map(changed.map(s2 => [s2.id, JSON.stringify(s2)]));
     if (!whole && !changed.length && !deleted.length) {
       pendingRef.current = false;
-      return;
+      return 'none';
     }
     setSync(s2 => ({ ...s2, status: 'saving' }));
     try {
@@ -506,14 +507,14 @@ function App() {
         body: JSON.stringify(body),
       });
       const d = await r.json();
-      if (d.stale) { setStale(true); holdRef.current = Date.now() + 60000; setSync(s2 => ({ ...s2, status: 'offline' })); return; }
+      if (d.stale) { setStale(true); holdRef.current = Date.now() + 60000; setSync(s2 => ({ ...s2, status: 'offline' })); return 'stale'; }
       if (d.locked) {
         setLock({ by: d.lockBy, until: d.lockUntil });
         holdRef.current = Date.now() + 15000;
         setSync(s2 => ({ ...s2, status: 'offline', err: `${d.lockBy} 선생님이 수정 중` }));
-        return;
+        return 'locked:' + d.lockBy;
       }
-      if (d.conflict) { setSync({ status: 'conflict', at: d.at, by: d.by }); return; }
+      if (d.conflict) { setSync({ status: 'conflict', at: d.at, by: d.by }); return 'conflict'; }
       if (!d.ok) throw new Error(d.error || '저장 실패');
       const nowMap = new Map(studentsRef.current.map(s2 => [s2.id, JSON.stringify(s2)]));
       sentSnap.forEach((snap, id) => {
@@ -531,9 +532,11 @@ function App() {
         rememberSynced(list);
         setSync({ status: 'ok', at: d.at, by: d.by });
       }
+      return 'ok';
     } catch (e) {
       // 실패하면 pendingRef를 남겨둬서 다음 확인 주기에 자동으로 다시 시도한다
       setSync(s2 => ({ ...s2, status: 'offline', err: String(e) }));
+      return 'fail';
     }
   };
 
@@ -806,9 +809,27 @@ function App() {
     setEditingStudent(updatedStudent);
   };
 
-  const generateAllSchedules = () => {
-    const newSchedule = generateSchedule(students);
-    setSchedule(newSchedule);
+  // 시간표는 고칠 때마다 자동으로 그려지고 저장된다. 그래서 예전 이 버튼은 눌러도 화면이 그대로라
+  // '안 눌린다'는 말을 들었다 → 누르면 곧바로 서버에 저장하고, 결과를 버튼 아래에 알려 주고,
+  // 오른쪽 미리보기에서 이 학생 시간표를 찾아 보여 준다.
+  const generateAllSchedules = async () => {
+    setSchedule(generateSchedule(students));
+    setGenMsg('⏳ 저장하는 중…');
+    window.clearTimeout(saveTimer.current);
+    const res = await pushNow();
+    if (res === 'ok' || res === 'none') setGenMsg('✅ 시간표가 만들어지고 저장되었습니다 (' + new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) + ')');
+    else if (res.startsWith('locked:')) setGenMsg('⚠️ 지금 ' + res.slice(7) + ' 선생님이 수정 중이라 저장이 잠시 미뤄졌습니다. 이 창을 닫지 마세요 — 그분이 끝나면 자동으로 저장됩니다.');
+    else if (res === 'stale') setGenMsg('⚠️ 옛날 화면이라 저장되지 않았습니다. 새로고침(F5) 후 다시 해 주세요.');
+    else if (res === 'conflict') setGenMsg('⚠️ 다른 선생님 저장과 겹쳤습니다. 화면 위 안내를 확인해 주세요.');
+    else setGenMsg('⚠️ 서버에 연결되지 않아 저장하지 못했습니다. 인터넷 확인 후 다시 눌러 주세요.');
+    if (editingStudent) {
+      const card = document.querySelector('[data-preview-id="' + editingStudent.id + '"]') as HTMLElement | null;
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.style.outline = '3px solid #2196F3';
+        window.setTimeout(() => { card.style.outline = ''; }, 2500);
+      }
+    }
   };
 
   const scheduleWarnings = validateSchedule(students);
@@ -1573,7 +1594,7 @@ function App() {
                 students.map(s => (
                   <div key={s.id} style={styles.studentListItem}>
                     <div
-                      onClick={() => setEditingStudent(s)}
+                      onClick={() => { setEditingStudent(s); setGenMsg(''); }}
                       style={{
                         ...styles.studentItemName,
                         ...(editingStudent?.id === s.id ? styles.studentItemNameActive : {}),
@@ -1724,6 +1745,9 @@ function App() {
               <button onClick={generateAllSchedules} style={styles.generateBtn}>
                 📅 전체 시간표 생성
               </button>
+              {genMsg && (
+                <p style={{ marginTop: '8px', fontSize: '13px', fontWeight: 'bold', color: genMsg.startsWith('✅') ? '#2e7d32' : genMsg.startsWith('⏳') ? '#555' : '#d32f2f' }}>{genMsg}</p>
+              )}
             </>
           ) : (
             <div style={styles.emptyState}>
@@ -1748,7 +1772,7 @@ function App() {
                 const endHour = Math.max(base[1], ...(actual.length ? actual.map(h => h + 1) : [base[1]]));
 
                 return (
-                  <div key={student.id} style={styles.previewSection}>
+                  <div key={student.id} data-preview-id={student.id} style={styles.previewSection}>
                     <h4 style={styles.previewTitle}>{student.name} ({student.division} {student.grade}학년)</h4>
                     <table style={styles.previewTable}>
                       <thead>
