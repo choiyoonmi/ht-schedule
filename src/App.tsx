@@ -904,8 +904,17 @@ function App() {
       { id: '박지혜', label: '수학 박지혜' },
       { id: '숙제반', label: '숙제반' },
     ];
-    const cols = ALL_COLS.filter(c => grid[c.id]);
-    const whoNow = ttWho && grid[ttWho] ? ttWho : '';
+    const colsAll = ALL_COLS.filter(c => grid[c.id]);
+    // 과목별 보기: 그 과목 선생님 열만 남긴 전체 표 (고치기도 그대로 됨)
+    const SUBJ_GROUPS: { id: string; label: string; who: string[] }[] = [
+      { id: '과목:영어', label: '영어', who: ['부원장', '공', '박은영', 'Kris', '클리닉'] },
+      { id: '과목:국어', label: '국어', who: ['문원영'] },
+      { id: '과목:수학', label: '수학', who: ['문소현', '박지혜'] },
+      { id: '과목:숙제', label: '숙제반', who: ['숙제반'] },
+    ].filter(g2 => g2.who.some(w => grid[w]));
+    const subjNow = SUBJ_GROUPS.find(g2 => g2.id === ttWho) || null;
+    const cols = subjNow ? colsAll.filter(c => subjNow.who.includes(c.id)) : colsAll;
+    const whoNow = ttWho && !subjNow && grid[ttWho] ? ttWho : '';
     // ── 칸 너비를 이름 길이에 맞춘다 ────────────────────────────
     //   한글은 글자당 거의 글자크기만큼, 숫자·괄호는 그 절반쯤 차지한다.
     const textW = (s: string, fs: number) => {
@@ -1099,8 +1108,21 @@ function App() {
             </div>
           )}
           <div className="no-print" style={{display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'10px'}}>
-            {[{ id: '', label: '전체 표' }, ...cols.map(c => ({ id: c.id, label: c.id === '숙제반' || c.id === '클리닉' ? c.id : c.id + ' 선생님' }))].map(b2 => {
-              const on = (whoNow || '') === b2.id;
+            <span style={{alignSelf:'center', fontSize:'12px', color:'#667', fontWeight:'bold'}}>과목별</span>
+            {SUBJ_GROUPS.map(g2 => {
+              const on = ttWho === g2.id;
+              return (
+                <button key={g2.id} onClick={() => { chooseTtWho(g2.id); setTtPick(null); setTtAdd(null); }}
+                  style={{padding:'8px 14px', minHeight:'38px', borderRadius:'8px', cursor:'pointer', fontSize:'13px', fontWeight:'bold',
+                          border:'2px solid #2c3e57', background: on ? '#2c3e57' : '#fff', color: on ? '#fff' : '#2c3e57'}}>
+                  {g2.label}
+                </button>
+              );
+            })}
+            <span style={{width:'100%', height:0}} />
+            <span style={{alignSelf:'center', fontSize:'12px', color:'#667', fontWeight:'bold'}}>선생님별</span>
+            {[{ id: '', label: '전체 표' }, ...colsAll.map(c => ({ id: c.id, label: c.id === '숙제반' || c.id === '클리닉' ? c.id : c.id + ' 선생님' }))].map(b2 => {
+              const on = !subjNow && (whoNow || '') === b2.id;
               const clr = b2.id ? (TEACHER_COLORS[b2.id] || TEACHER_COLORS['숙제반']) : null;
               return (
                 <button key={b2.id || 'all'} onClick={() => { chooseTtWho(b2.id); setTtPick(null); setTtAdd(null); }}
