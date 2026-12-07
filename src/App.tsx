@@ -248,6 +248,9 @@ function App() {
   const [ttPick, setTtPick] = useState<{who: string; day: DayOfWeek; hour: number; subject: string; teacherId: string; studentId?: string; label: string} | null>(null);
   const [ttAdd, setTtAdd] = useState<{who: string; day: DayOfWeek; hour: number} | null>(null);
   const [ttSearch, setTtSearch] = useState('');
+  // 선생님별 표: 한 분만 크게 보기 ('' = 전체 표). 이 기기에서 고른 선생님을 기억한다.
+  const [ttWho, setTtWho] = useState<string>(() => { try { return localStorage.getItem('happytree_tt_who') || ''; } catch { return ''; } });
+  const chooseTtWho = (w: string) => { setTtWho(w); try { localStorage.setItem('happytree_tt_who', w); } catch { /* 저장 못 해도 화면은 바뀜 */ } };
   const [stale, setStale] = useState(false);                               // 이 창이 예전 버전
   const [genMsg, setGenMsg] = useState('');   // '전체 시간표 생성' 누른 결과
   const [lock, setLock] = useState<{ by: string; until: number } | null>(null);   // 지금 수정 중인 사람
@@ -902,6 +905,7 @@ function App() {
       { id: '숙제반', label: '숙제반' },
     ];
     const cols = ALL_COLS.filter(c => grid[c.id]);
+    const whoNow = ttWho && grid[ttWho] ? ttWho : '';
     // ── 칸 너비를 이름 길이에 맞춘다 ────────────────────────────
     //   한글은 글자당 거의 글자크기만큼, 숫자·괄호는 그 절반쯤 차지한다.
     const textW = (s: string, fs: number) => {
@@ -1094,6 +1098,69 @@ function App() {
               ))}
             </div>
           )}
+          <div className="no-print" style={{display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'10px'}}>
+            {[{ id: '', label: '전체 표' }, ...cols.map(c => ({ id: c.id, label: c.id === '숙제반' || c.id === '클리닉' ? c.id : c.id + ' 선생님' }))].map(b2 => {
+              const on = (whoNow || '') === b2.id;
+              const clr = b2.id ? (TEACHER_COLORS[b2.id] || TEACHER_COLORS['숙제반']) : null;
+              return (
+                <button key={b2.id || 'all'} onClick={() => { chooseTtWho(b2.id); setTtPick(null); setTtAdd(null); }}
+                  style={{padding:'8px 14px', minHeight:'38px', borderRadius:'18px', cursor:'pointer', fontSize:'13px', fontWeight:'bold',
+                          border: '2px solid ' + (on ? '#2c3e57' : (clr ? clr.border : '#b6bec7')),
+                          background: on ? '#2c3e57' : (clr ? clr.bg : '#fff'), color: on ? '#fff' : (clr ? clr.text : '#2c3e57')}}>
+                  {b2.label}
+                </button>
+              );
+            })}
+          </div>
+          {whoNow && (() => {
+            const g = grid[whoNow] || {};
+            const hrs = HOURS.filter(h => DAYS.some(d => g[`${d}|${h}`]));
+            const clr = TEACHER_COLORS[whoNow] || TEACHER_COLORS['숙제반'];
+            const slots = Object.keys(g).length;
+            return (
+              <div className="tt-wrap" style={{background:'#fff', borderRadius:'10px', boxShadow:'0 2px 8px rgba(0,0,0,0.08)', padding:'12px', overflowX:'auto'}}>
+                <div style={{display:'flex', alignItems:'baseline', gap:'10px', flexWrap:'wrap', borderBottom:'3px solid #2c3e57', paddingBottom:'6px', marginBottom:'8px'}}>
+                  <h3 style={{margin:0, fontSize:'22px', color:'#2c3e57'}}>{whoNow}{whoNow === '숙제반' || whoNow === '클리닉' ? '' : ' 선생님'}</h3>
+                  <span style={{fontSize:'13px', color:'#667'}}>주 {slots}타임</span>
+                  {editMode && <span className="no-print" style={{fontSize:'12px', color:'#d32f2f'}}>고치기는 「전체 표」에서 할 수 있어요</span>}
+                </div>
+                <table style={{borderCollapse:'collapse', width:'100%', minWidth:'560px', tableLayout:'fixed'}}>
+                  <thead>
+                    <tr>
+                      <th style={{...ttHead, width:'48px', background:'#fff'}}></th>
+                      {DAYS.map(d => <th key={d} style={{...ttHead, fontSize:'15px', background:'#2c3e57', color:'#fff'}}>{d}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {hrs.map(h => (
+                      <tr key={h}>
+                        <th style={{...ttHead, fontSize:'14px', background:'#eef2f7'}}>{h - 12}시</th>
+                        {DAYS.map(d => {
+                          const cell = g[`${d}|${h}`];
+                          return (
+                            <td key={d} style={{verticalAlign:'top', padding:'6px 8px', border:'1px solid #c5ccd6', background: cell ? clr.bg : '#fff', height:'70px'}}>
+                              {cell && (
+                                <>
+                                  <div style={{fontWeight:'bold', color: clr.text, fontSize:'13px', marginBottom:'3px'}}>
+                                    {gLabel(cell.grades)} <span style={{fontWeight:'normal', color:'#888'}}>{cell.names.length}명</span>
+                                    {whoNow === '숙제반' ? null : <span style={{fontWeight:'normal', color:'#888', fontSize:'11px'}}> {cell.subject}</span>}
+                                  </div>
+                                  <div style={{fontSize:'13.5px', color:'#222', lineHeight:1.5, wordBreak:'keep-all'}}>
+                                    {cell.names.join(' ')}
+                                  </div>
+                                </>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
+          {!whoNow && (
           <div className="tt-wrap" style={{overflowX:'auto', background:'#fff', borderRadius:'10px', boxShadow:'0 2px 8px rgba(0,0,0,0.08)', padding:'2px'}}>
             <table className="tt" style={{borderCollapse:'collapse', fontSize:'11px', tableLayout:'fixed'}}>
               <thead>
@@ -1203,6 +1270,7 @@ function App() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       </div>
     );
